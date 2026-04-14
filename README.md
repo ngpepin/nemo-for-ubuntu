@@ -57,7 +57,6 @@ So while restoring repository consistency is still the proper long-term repair, 
 - [Example of the same `xapp` / `libxapp1` exact-version mismatch on another Ubuntu-Jammy-based system](https://github.com/collin80/SavvyCAN/issues/785)
 - [Another report showing `xapp` blocked by a newer `libxapp1` on a Jammy-based Mint system](https://github.com/sourcegraph/app/issues/91)
 
-
 ## Files
 
 - `apt-install-fixed-nemo.sh` — downloads, patches, rebuilds, installs, and holds the `nemo` package
