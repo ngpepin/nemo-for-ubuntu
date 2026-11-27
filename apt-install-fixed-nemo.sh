@@ -40,7 +40,6 @@ cleanup() {
     rm -rf "${WORKDIR}/extract"
   fi
 }
-trap cleanup EXIT
 
 require_cmd() {
   command -v "$1" >/dev/null 2>&1 || die "Required command not found: $1"
@@ -56,15 +55,35 @@ require_cmd awk
 require_cmd grep
 require_cmd mktemp
 
-mkdir -p "${WORKDIR}"
-cd "${WORKDIR}"
+log "Refreshing APT package lists"
+sudo apt-get -o APT::Update::Error-Mode=any update || die "Could not refresh APT package lists"
 
 log "Checking package candidates"
-apt-cache policy "${PACKAGE_NAME}" || die "Could not query apt policy for ${PACKAGE_NAME}"
+POLICY="$(LC_ALL=C apt-cache policy "${PACKAGE_NAME}")" || die "Could not query apt policy for ${PACKAGE_NAME}"
+printf '%s\n' "${POLICY}"
+
+INSTALLED_VERSION="$(awk '$1 == "Installed:" {print $2}' <<< "${POLICY}")"
+CANDIDATE_VERSION="$(awk '$1 == "Candidate:" {print $2}' <<< "${POLICY}")"
+
+[[ -n "${INSTALLED_VERSION}" ]] || die "Could not determine installed version of ${PACKAGE_NAME}"
+[[ -n "${CANDIDATE_VERSION}" && "${CANDIDATE_VERSION}" != "(none)" ]] || die "No APT candidate available for ${PACKAGE_NAME}"
+
+if [[ "${INSTALLED_VERSION}" == "(none)" ]]; then
+  log "${PACKAGE_NAME} is not installed. Installing ${CANDIDATE_VERSION}."
+elif dpkg --compare-versions "${CANDIDATE_VERSION}" gt "${INSTALLED_VERSION}"; then
+  log "New version available: ${INSTALLED_VERSION} -> ${CANDIDATE_VERSION}"
+else
+  log "No newer version of ${PACKAGE_NAME} available. Installed: ${INSTALLED_VERSION}; candidate: ${CANDIDATE_VERSION}. Nothing to do."
+  exit 0
+fi
+
+mkdir -p "${WORKDIR}"
+cd "${WORKDIR}"
+trap cleanup EXIT
 
 log "Downloading ${PACKAGE_NAME} package"
 rm -f ./"${PACKAGE_NAME}"_*.deb
-apt download "${PACKAGE_NAME}"
+apt download "${PACKAGE_NAME}=${CANDIDATE_VERSION}"
 
 DEB_FILE="$(find . -maxdepth 1 -type f -name "${PACKAGE_NAME}_*.deb" | head -n1)"
 [[ -n "${DEB_FILE}" ]] || die "Downloaded .deb for ${PACKAGE_NAME} not found"
@@ -149,6 +168,8 @@ dpkg-deb -I "${FIXED_DEB}" | sed -n '/^ Depends:/,/^[A-Z]/p'
 if dpkg-deb -I "${FIXED_DEB}" | sed -n '/^ Depends:/,/^[A-Z]/p' | grep -q '\bxapp\b'; then
   die "xapp still present in rebuilt package metadata"
 fi
+
+sudo apt-mark unhold nemo
 
 log "Installing rebuilt package with dpkg"
 sudo dpkg -i "${FIXED_DEB}" || true
